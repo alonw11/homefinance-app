@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1f6aa5">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="HomeFinance">
+  <meta name="referrer" content="no-referrer">
+  <title>HomeFinance</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="host">
+
+    <!-- Loading -->
+    <section id="screen-loading" class="screen active">
+      <div class="card center">
+        <h1>HomeFinance</h1>
+        <div class="spinner"></div>
+        <p id="loading-text">Starting…</p>
+      </div>
+    </section>
+
+    <!-- Settings (web only: GitHub connection) -->
+    <section id="screen-settings" class="screen">
+      <div class="card">
+        <h1>Connect to GitHub</h1>
+        <p class="muted">The app reads and saves <b>HomeFinanceExcel.xlsx</b> in your private repository. The token is kept only on this phone.</p>
+        <p class="muted" dir="rtl">צריך טוקן מסוג Fine-grained עם גישה רק למאגר HomeFinance והרשאת Contents: Read and write.</p>
+        <label>GitHub token<input id="set-token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_…"></label>
+        <div class="row2">
+          <label>Owner<input id="set-owner" autocapitalize="off" spellcheck="false"></label>
+          <label>Repository<input id="set-repo" autocapitalize="off" spellcheck="false"></label>
+        </div>
+        <label>Branch (empty = default branch)<input id="set-branch" autocapitalize="off" spellcheck="false"></label>
+        <div class="buttons">
+          <button id="btn-settings-save" class="btn">Save &amp; Connect</button>
+          <button id="btn-settings-back" class="btn">Back</button>
+          <button id="btn-settings-forget" class="btn danger">Forget token on this phone</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Welcome -->
+    <section id="screen-welcome" class="screen">
+      <div class="card">
+        <div class="title-row">
+          <h1>HomeFinance</h1>
+          <button id="btn-open-settings" class="icon-btn" aria-label="Settings">⚙</button>
+        </div>
+        <p class="muted">Choose a month and year, then open data entry, charts, or the Excel file directly.</p>
+        <div class="row2">
+          <label>Month<select id="sel-month"></select></label>
+          <label>Year<select id="sel-year"></select></label>
+        </div>
+        <div class="buttons grid2">
+          <button id="btn-enter" class="btn">Enter Data</button>
+          <button id="btn-charts" class="btn">View Charts</button>
+          <button id="btn-hidden" class="btn span2">Manage Hidden Categories</button>
+          <button id="btn-excel" class="btn span2">Open Excel</button>
+          <button id="btn-reload" class="btn span2 subtle">Reload from GitHub</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Workspace Status</h2>
+        <div id="workspace-status"></div>
+      </div>
+    </section>
+
+    <!-- Data entry -->
+    <section id="screen-entry" class="screen">
+      <div class="card">
+        <h2 id="entry-title">Data Entry</h2>
+        <p id="entry-selection" class="muted">No item selected</p>
+      </div>
+      <div class="card amount-panel">
+        <label class="inline"><b>Amount</b>
+          <input id="amount" type="text" inputmode="decimal" enterkeyhint="done" placeholder="Enter amount" autocomplete="off">
+        </label>
+      </div>
+      <div id="entry-grid"></div>
+      <div id="admin" class="card hidden">
+        <h3>Create New Item</h3>
+        <label>Item Name<input id="new-item" dir="rtl"></label>
+        <label>Category<select id="new-item-category" dir="rtl"></select></label>
+        <button id="btn-create-item" class="btn">Confirm</button>
+      </div>
+      <div class="actions">
+        <button id="btn-confirm" class="btn">Confirm</button>
+        <button id="btn-undo" class="btn">Undo Last Entry</button>
+        <button id="btn-toggle-admin" class="btn">Create New Item</button>
+        <button id="btn-entry-back" class="btn">Back</button>
+      </div>
+    </section>
+
+    <!-- Charts -->
+    <section id="screen-chart" class="screen">
+      <div class="card">
+        <h2>Charts &amp; Analytics</h2>
+        <p id="chart-subtitle" class="muted"></p>
+      </div>
+      <div class="card nav">
+        <button id="btn-prev" class="btn">Previous</button>
+        <div id="chart-row-label" class="chart-row-label" dir="auto"></div>
+        <button id="btn-next" class="btn">Next</button>
+      </div>
+      <div class="card"><div id="chart"></div></div>
+      <div class="actions two">
+        <button id="btn-chart-back" class="btn">Back</button>
+        <button id="btn-chart-refresh" class="btn">Refresh</button>
+      </div>
+    </section>
+
+    <!-- Hidden manager -->
+    <section id="screen-hidden" class="screen">
+      <div class="card"><h2>Manage Hidden Rows</h2></div>
+      <div class="card hidden-manager">
+        <div class="list-col">
+          <h3>Visible Items</h3>
+          <div id="visible-list" class="list"></div>
+        </div>
+        <div class="move-col">
+          <button id="btn-to-hidden" class="btn small">&gt;&gt;</button>
+          <button id="btn-to-visible" class="btn small">&lt;&lt;</button>
+        </div>
+        <div class="list-col">
+          <h3>Hidden Items</h3>
+          <div id="hidden-list" class="list"></div>
+        </div>
+      </div>
+      <div class="actions two">
+        <button id="btn-hidden-save" class="btn">Save Changes</button>
+        <button id="btn-hidden-back" class="btn">Back</button>
+      </div>
+    </section>
+  </main>
+
+  <div id="status-bar"><span id="status-text">Ready</span><button id="btn-retry-save" class="btn small hidden">Retry save</button></div>
+
+  <!-- Message box (CTkMessagebox) -->
+  <div id="modal" class="overlay hidden" role="dialog" aria-modal="true">
+    <div class="dialog">
+      <div class="dialog-head"><span id="modal-icon"></span><h3 id="modal-title"></h3></div>
+      <p id="modal-message" dir="auto"></p>
+      <div class="buttons end"><button id="modal-ok" class="btn">OK</button></div>
+    </div>
+  </div>
+
+  <!-- כללי dialog -->
+  <div id="klali" class="overlay hidden" role="dialog" aria-modal="true">
+    <div class="dialog">
+      <h3>Add to כללי</h3>
+      <div class="row2 muted"><span id="klali-year"></span><span id="klali-month"></span></div>
+      <label class="inline">Amount <span id="klali-amount" class="value"></span></label>
+      <label>Previous Notes<select id="klali-notes" dir="rtl"></select></label>
+      <label>Note<textarea id="klali-note" rows="3" dir="rtl"></textarea></label>
+      <div class="buttons end">
+        <button id="klali-cancel" class="btn">Cancel</button>
+        <button id="klali-add" class="btn">Add</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Busy overlay -->
+  <div id="busy" class="overlay hidden"><div class="dialog center"><div class="spinner"></div><p id="busy-text">Saving…</p></div></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

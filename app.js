@@ -12,7 +12,7 @@
  */
 'use strict';
 
-const APP_VERSION = '2 (save in one commit)';
+const APP_VERSION = '3 (quick entry, discard)';
 const PYODIDE_VERSION = '0.27.7';
 const PYODIDE_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
 const WHEELS = ['vendor/et_xmlfile-2.0.0-py3-none-any.whl', 'vendor/openpyxl-3.1.5-py2.py3-none-any.whl'];
@@ -312,6 +312,24 @@ async function saveToGitHub() {
   }
 }
 
+/** Throw away all waiting changes and load the file from GitHub again. */
+async function discardChanges() {
+  const n = app.pending.length;
+  if (!n) return;
+  const ok = window.confirm(`Discard ${n} change(s)?\n\nThis deletes all the changes on this phone that were not saved to GitHub. It cannot be undone.`);
+  if (!ok) return;
+  showBusy('Discarding changes and reading the workbook from GitHub…');
+  try {
+    app.pending = [];
+    storePending();
+    await loadAndReplay([]);
+  } finally {
+    hideBusy();
+  }
+  if (document.querySelector('.screen.active').id === 'screen-welcome') buildWelcome();
+  setStatus(`Discarded ${n} change(s)`);
+}
+
 function refreshState() {
   app.state = call('state');
 }
@@ -372,6 +390,7 @@ function updateSaveIndicator() {
   button.disabled = !n;
   button.classList.toggle('primary', n > 0);
   button.textContent = n ? `Save to GitHub (${n})` : 'All saved ✓';
+  $('btn-discard').classList.toggle('hidden', !n);
 }
 
 const ICONS = { info: 'ℹ️', check: '✅', warning: '⚠️', cancel: '⛔' };
@@ -557,6 +576,9 @@ function selectItem(row, categoryName, button) {
 }
 
 async function confirmEntry() {
+  // Close the phone keyboard, so one tap on the message brings back the full
+  // list of items for the next entry.
+  $('amount').blur();
   if (app.selectedRow === null) {
     notify('Missing selection', 'Select an item before confirming.', 'warning');
     return;
@@ -603,6 +625,8 @@ function openKlaliDialog(row) {
 function closeKlali() { $('klali').classList.add('hidden'); }
 
 async function submitKlali() {
+  $('amount').blur();
+  $('klali-note').blur();
   const args = [klaliRow, app.selectedYear, app.selectedMonth, $('amount').value, $('klali-note').value];
   const result = await runAction('add_klali', args);
   if (result) {
@@ -791,6 +815,8 @@ function wire() {
   const on = (id, fn) => $(id).addEventListener('click', () => guarded(fn));
 
   on('modal-ok', closeModal);
+  // A tap anywhere on the message closes it, for quick entry one after another.
+  $('modal').addEventListener('click', closeModal);
   on('btn-settings-save', async () => {
     localStorage.setItem('hf_token', $('set-token').value.trim());
     localStorage.setItem('hf_owner', $('set-owner').value.trim() || DEFAULTS.owner);
@@ -846,6 +872,7 @@ function wire() {
   on('btn-hidden-back', () => { buildWelcome(); showScreen('welcome'); });
 
   on('btn-retry-save', saveToGitHub);
+  on('btn-discard', discardChanges);
 
   window.addEventListener('beforeunload', (e) => {
     if (app.pending.length) { e.preventDefault(); e.returnValue = ''; }

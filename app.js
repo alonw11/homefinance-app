@@ -2,9 +2,13 @@
  *
  * The screens mirror the desktop GUI in app.py. All workbook logic runs in
  * the browser with Pyodide: bridge.py loads the real app.py from the
- * repository and calls its WorkbookManager. After each change the workbook
- * is committed back to GitHub through the GitHub API, using a fine-grained
- * token that is stored only in this browser (localStorage).
+ * repository and calls its WorkbookManager. Changes are applied to the
+ * workbook on the phone right away and kept in a list of waiting changes
+ * (saved in localStorage, so closing the app loses nothing). "Save to GitHub"
+ * commits all of them in one commit, using a fine-grained token that is
+ * stored only in this browser (localStorage). If the file changed in GitHub
+ * meanwhile, the newest file is loaded and the waiting changes are applied
+ * to it again before saving.
  */
 'use strict';
 
@@ -29,8 +33,8 @@ const app = {
   selectedRow: null,
   selectedButton: null,
   currentChartIndex: 0,
-  unsaved: false,
-  unsavedMessages: [],
+  pending: [],
+  baseSha: null,
   hidden: { visible: [], hidden: [], selVisible: new Set(), selHidden: new Set() },
 };
 
@@ -180,9 +184,131 @@ async function loadFromGitHub() {
   const sourceText = new TextDecoder('utf-8').decode(source.bytes);
   call('load_app_source', sourceText);
   app.state = call('open_workbook');
-  app.unsaved = false;
-  app.unsavedMessages = [];
+  app.baseSha = xlsx.sha;
+}
+
+/* ------------------------------------------------------------------ */
+/* Changes waiting to be saved to GitHub                               */
+/* ------------------------------------------------------------------ */
+
+function pendingKey() {
+  const s = settings();
+  return `hf_pending:${s.owner}/${s.repo}@${app.branch}`;
+}
+
+function storePending() {
+  if (app.pending.length) {
+    localStorage.setItem(pendingKey(), JSON.stringify({ baseSha: app.baseSha, entries: app.pending }));
+  } else {
+    localStorage.removeItem(pendingKey());
+  }
   updateSaveIndicator();
+}
+
+function readStoredPending() {
+  try {
+    const data = JSON.parse(localStorage.getItem(pendingKey()) || 'null');
+    return data && Array.isArray(data.entries) ? data : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+/** The row an entry should use on the current file: its own row, or the row
+ * that now carries the same label if rows moved (an item was added). */
+function rowFor(entry) {
+  const row = entry.args[0];
+  if (!entry.label) return row;
+  if (app.bridge.label_of(row) === entry.label) return row;
+  return call('find_row', entry.label).row;
+}
+
+/** Apply waiting changes to the workbook that is loaded now. Returns the
+ * entries that were applied and the ones that could not be. */
+function replay(entries) {
+  const applied = [];
+  const skipped = [];
+  for (const entry of entries) {
+    const args = [...entry.args];
+    if (entry.label) {
+      const row = rowFor(entry);
+      if (row === null || row === undefined) { skipped.push(entry); continue; }
+      args[0] = row;
+    }
+    const result = call(entry.fn, ...args);
+    if (result.ok) applied.push({ ...entry, args }); else skipped.push(entry);
+  }
+  return { applied, skipped };
+}
+
+/** Load the newest file from GitHub and apply the waiting changes on top. */
+async function loadAndReplay(entries) {
+  const screen = document.querySelector('.screen.active');
+  const previous = screen ? screen.id.replace('screen-', '') : 'welcome';
+  await loadFromGitHub();
+  showScreen(previous === 'loading' ? 'welcome' : previous);
+  const { applied, skipped } = replay(entries);
+  app.pending = applied;
+  storePending();
+  refreshState();
+  rebuildActiveScreen();
+  return skipped;
+}
+
+/** After a new file was loaded, rows may have moved: redraw the open screen. */
+function rebuildActiveScreen() {
+  const screen = document.querySelector('.screen.active');
+  const name = screen ? screen.id.replace('screen-', '') : '';
+  if (name === 'entry') buildEntry();
+  else if (name === 'chart') refreshChart();
+  else if (name === 'hidden') openHiddenManager();
+}
+
+function reportSkipped(skipped) {
+  if (!skipped.length) return;
+  const lines = skipped.map((e) => `• ${e.commit.replace(/^Phone: /, '')}`).join('\n');
+  notify('Some changes were not applied',
+    `The file in GitHub changed, and these changes could not be applied to the new version. Please enter them again:\n${lines}`,
+    'warning');
+}
+
+function commitMessage(entries) {
+  if (entries.length === 1) return entries[0].commit;
+  const lines = entries.map((e) => `- ${e.commit.replace(/^Phone: /, '')}`).join('\n');
+  return `Phone: ${entries.length} changes\n\n${lines}`;
+}
+
+/** Save all waiting changes to GitHub in one commit. */
+async function saveToGitHub() {
+  if (!app.pending.length) return true;
+  showBusy(`Saving ${app.pending.length} change(s) to GitHub…`);
+  try {
+    try {
+      await putXlsx(commitMessage(app.pending));
+    } catch (err) {
+      if (!isConflict(err)) throw err;
+      // The desktop app or another phone saved a newer file: take it and
+      // apply the waiting changes to it, then save once more.
+      showBusy('The file changed in GitHub. Applying your changes to the newest version…');
+      const skipped = await loadAndReplay(app.pending);
+      if (app.pending.length) {
+        showBusy(`Saving ${app.pending.length} change(s) to GitHub…`);
+        await putXlsx(commitMessage(app.pending));
+      }
+      if (skipped.length) { hideBusy(); await reportSkipped(skipped); }
+    }
+    app.pending = [];
+    app.baseSha = app.sha;
+    storePending();
+    setStatus('Saved to GitHub');
+    return true;
+  } catch (err) {
+    hideBusy();
+    notify('Not saved to GitHub', `Your changes are still kept on this phone.\n${err.message || err}\nTap "Save to GitHub" to try again.`, 'warning');
+    return false;
+  } finally {
+    hideBusy();
+  }
 }
 
 function refreshState() {
@@ -197,60 +323,22 @@ function isConflict(err) {
   return err instanceof GitHubError && (err.status === 409 || err.status === 422);
 }
 
-async function save(message) {
-  const fullMessage = app.unsavedMessages.length ? [...app.unsavedMessages, message].join('\n') : message;
-  try {
-    await putXlsx(fullMessage);
-    app.unsaved = false;
-    app.unsavedMessages = [];
-    updateSaveIndicator();
-    return true;
-  } catch (err) {
-    if (isConflict(err)) throw err;
-    app.unsaved = true;
-    if (!app.unsavedMessages.includes(message)) app.unsavedMessages.push(message);
-    updateSaveIndicator();
-    notify('Not saved to GitHub', `The change is kept on this phone but was not saved to GitHub yet.\n${err.message}\nTap "Retry save" at the bottom.`, 'warning');
-    return false;
-  }
-}
-
-/** Run a bridge action; if it changed the workbook, commit it. */
-async function runAction(fn, args, { replayOnConflict = true, quiet = false } = {}) {
+/** Run a bridge action on the phone's copy of the workbook. A change is
+ * added to the waiting list; nothing is sent to GitHub until "Save". */
+async function runAction(fn, args, { quiet = false } = {}) {
+  const label = (fn === 'confirm' || fn === 'add_klali') && args[0] !== null && args[0] !== undefined
+    ? app.bridge.label_of(args[0]) : '';
   const result = call(fn, ...args);
   if (!result.ok) {
     notify(result.title, result.message, result.icon);
     return null;
   }
   if (result.commit && result.changed !== false) {
-    showBusy('Saving to GitHub…');
-    try {
-      await save(result.commit);
-    } catch (err) {
-      if (!isConflict(err)) throw err;
-      // Someone (the desktop app or another phone) saved a newer file.
-      showBusy('The file changed in GitHub. Loading the latest version…');
-      await loadFromGitHub();
-      if (!replayOnConflict) {
-        hideBusy();
-        notify('Reloaded', 'The file changed in GitHub, so the latest version was loaded. Please try again.', 'warning');
-        return null;
-      }
-      const again = call(fn, ...args);
-      if (!again.ok) {
-        hideBusy();
-        notify(again.title, again.message, again.icon);
-        return null;
-      }
-      showBusy('Saving to GitHub…');
-      await save(again.commit);
-      Object.assign(result, again);
-    } finally {
-      hideBusy();
-    }
+    app.pending.push({ fn, args, label, commit: result.commit });
+    storePending();
   }
   refreshState();
-  if (result.status) setStatus(result.status + (app.unsaved ? ' (not saved yet)' : ''));
+  if (result.status) setStatus(result.status);
   if (!quiet && result.title) notify(result.title, result.message, iconFor(result.title));
   return result;
 }
@@ -277,7 +365,10 @@ function setLoading(text) {
 function setStatus(text) { $('status-text').textContent = text; }
 
 function updateSaveIndicator() {
-  $('btn-retry-save').classList.toggle('hidden', !app.unsaved);
+  const n = app.pending.length;
+  const button = $('btn-retry-save');
+  button.classList.toggle('hidden', !n);
+  button.textContent = `Save to GitHub (${n})`;
 }
 
 const ICONS = { info: 'ℹ️', check: '✅', warning: '⚠️', cancel: '⛔' };
@@ -468,7 +559,7 @@ async function confirmEntry() {
 }
 
 async function undoEntry() {
-  const result = await runAction('undo', [], { replayOnConflict: false });
+  const result = await runAction('undo', []);
   if (result) buildEntry();
 }
 
@@ -652,7 +743,7 @@ function moveHidden(toHidden) {
 }
 
 async function saveHidden() {
-  const result = await runAction('save_hidden', [JSON.stringify(app.hidden.hidden)], { replayOnConflict: true });
+  const result = await runAction('save_hidden', [JSON.stringify(app.hidden.hidden)]);
   if (result) { buildWelcome(); showScreen('welcome'); }
 }
 
@@ -665,9 +756,23 @@ async function connect() {
   try {
     await startEngine();
     await loadFromGitHub();
+    const stored = readStoredPending();
+    let skipped = [];
+    if (stored && stored.entries.length) {
+      setLoading('Applying changes that were not saved yet…');
+      const result = replay(stored.entries);
+      app.pending = result.applied;
+      skipped = result.skipped;
+      storePending();
+      refreshState();
+    } else {
+      app.pending = [];
+      storePending();
+    }
     buildWelcome();
-    setStatus('Ready');
+    setStatus(app.pending.length ? `${app.pending.length} change(s) waiting to be saved` : 'Ready');
     showScreen('welcome');
+    if (skipped.length) reportSkipped(skipped);
   } catch (err) {
     console.error(err);
     openSettings(Boolean(app.state));
@@ -699,13 +804,17 @@ function wire() {
   on('btn-hidden', openHiddenManager);
   on('btn-excel', openExcel);
   on('btn-reload', async () => {
-    if (app.unsaved && !confirm('There are changes that were not saved to GitHub. Reload anyway?')) return;
     showBusy('Reading the workbook from GitHub…');
-    await loadFromGitHub();
-    hideBusy();
+    let skipped = [];
+    try {
+      skipped = await loadAndReplay(app.pending);
+    } finally {
+      hideBusy();
+    }
     buildWelcome();
     showScreen('welcome');
-    setStatus('Reloaded from GitHub');
+    setStatus(app.pending.length ? `Reloaded. ${app.pending.length} change(s) still waiting to be saved` : 'Reloaded from GitHub');
+    reportSkipped(skipped);
   });
 
   on('btn-confirm', confirmEntry);
@@ -729,23 +838,10 @@ function wire() {
   on('btn-hidden-save', saveHidden);
   on('btn-hidden-back', () => { buildWelcome(); showScreen('welcome'); });
 
-  on('btn-retry-save', async () => {
-    showBusy('Saving to GitHub…');
-    try {
-      const message = app.unsavedMessages.pop() || 'Phone: save';
-      await save(message);
-      if (!app.unsaved) setStatus('Saved to GitHub');
-    } catch (err) {
-      if (!isConflict(err)) throw err;
-      hideBusy();
-      notify('Not saved', 'The file changed in GitHub since these changes were made, so they cannot be saved over it. Tap "Reload from GitHub" and enter them again.', 'warning');
-    } finally {
-      hideBusy();
-    }
-  });
+  on('btn-retry-save', saveToGitHub);
 
   window.addEventListener('beforeunload', (e) => {
-    if (app.unsaved) { e.preventDefault(); e.returnValue = ''; }
+    if (app.pending.length) { e.preventDefault(); e.returnValue = ''; }
   });
   let resizeTimer;
   window.addEventListener('resize', () => {

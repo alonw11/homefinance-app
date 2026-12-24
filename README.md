@@ -12,10 +12,16 @@ It installs to the phone's home screen (PWA) and costs nothing to run.
   `WorkbookManager`, so every change is written by exactly the same code as the
   desktop app (formula chains such as `=35+12`, row insertion, new year blocks,
   styles kept by openpyxl). Desktop-only libraries are replaced with stand-ins.
-- After each change the page commits `HomeFinanceExcel.xlsx` back to GitHub
-  through the GitHub API ("Phone: סופר +12.5 (December 2026)").
-- If the file changed in GitHub in the meantime, the page reloads the latest
-  version and applies the change again, so nothing is overwritten.
+- Changes are applied on the phone at once and nothing is sent to GitHub yet.
+  The bar at the bottom shows **Save to GitHub (N)**. Tapping it commits all N
+  changes as one commit ("Phone: 12 changes", with one line per change).
+- Waiting changes are kept in the browser's storage, so closing the app or the
+  phone loses nothing: they are applied again the next time the app opens.
+- If the file changed in GitHub in the meantime (for example a push from the
+  desktop app), the page loads the newest file and applies the waiting changes
+  to it before saving, so nothing is overwritten. A change follows its item by
+  name if rows moved; a change whose item no longer exists is listed so it can
+  be entered again.
 - `vendor/` holds the openpyxl wheels so the app does not depend on PyPI.
 
 ## Token

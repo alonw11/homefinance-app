@@ -2,7 +2,7 @@
  * - The app's own files: network first, so updates arrive; cache as fallback.
  * - The Python engine from the CDN: cache first (it never changes for a version).
  * - GitHub API calls (your data and token) are never cached. */
-const CACHE = 'homefinance-v1';
+const CACHE = 'homefinance-v2';
 const SHELL = ['./', './index.html', './style.css', './app.js', './bridge.py', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-180.png',
   './vendor/et_xmlfile-2.0.0-py3-none-any.whl', './vendor/openpyxl-3.1.5-py2.py3-none-any.whl'];

@@ -309,3 +309,31 @@ def save_hidden(rows_json: str):
         status="Hidden rows updated",
         commit="Phone: update hidden rows",
     )
+
+
+# ---------------------------------------------------------------------------
+# Helpers for re-applying changes that were made on the phone but not saved
+# to GitHub yet (they are replayed on the newest file from GitHub).
+# ---------------------------------------------------------------------------
+
+def label_of(row):
+    """The label of a row, or "" when the row is out of range."""
+    try:
+        return _manager.row_label(int(row)) or ""
+    except Exception:
+        return ""
+
+
+def find_row(label: str):
+    """The row whose label is `label`, so a change can follow its item if rows moved."""
+    label = (label or "").strip()
+    if not label:
+        return _ok(row=None)
+    for info in _manager.schema.rows:
+        if (_manager.row_label(info.row) or "").strip() == label:
+            return _ok(row=info.row)
+    for category in _manager.schema.categories:
+        for row in category.item_rows:
+            if (_manager.row_label(row) or "").strip() == label:
+                return _ok(row=row)
+    return _ok(row=None)

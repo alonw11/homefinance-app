@@ -160,3 +160,5 @@ textarea { resize: vertical; }
   border-radius: 50%; animation: spin 1s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+#btn-retry-save { white-space: nowrap; }
+#btn-retry-save.primary { background: #f39c12; color: #fff; }

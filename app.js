@@ -12,6 +12,7 @@
  */
 'use strict';
 
+const APP_VERSION = '2 (save in one commit)';
 const PYODIDE_VERSION = '0.27.7';
 const PYODIDE_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
 const WHEELS = ['vendor/et_xmlfile-2.0.0-py3-none-any.whl', 'vendor/openpyxl-3.1.5-py2.py3-none-any.whl'];
@@ -367,8 +368,10 @@ function setStatus(text) { $('status-text').textContent = text; }
 function updateSaveIndicator() {
   const n = app.pending.length;
   const button = $('btn-retry-save');
-  button.classList.toggle('hidden', !n);
-  button.textContent = `Save to GitHub (${n})`;
+  button.classList.remove('hidden');
+  button.disabled = !n;
+  button.classList.toggle('primary', n > 0);
+  button.textContent = n ? `Save to GitHub (${n})` : 'All saved ✓';
 }
 
 const ICONS = { info: 'ℹ️', check: '✅', warning: '⚠️', cancel: '⛔' };
@@ -443,6 +446,10 @@ function buildWelcome() {
   fileLine.className = 'line ltr';
   fileLine.textContent = `File: ${cfg.owner}/${cfg.repo}/${XLSX_PATH} (${app.branch})`;
   box.appendChild(fileLine);
+  const versionLine = document.createElement('div');
+  versionLine.className = 'line ltr muted';
+  versionLine.textContent = `App version: ${APP_VERSION}`;
+  box.appendChild(versionLine);
   const yearsLine = document.createElement('div');
   yearsLine.className = 'line ltr';
   yearsLine.textContent = `Existing years: ${s.years.join(', ')}`;
